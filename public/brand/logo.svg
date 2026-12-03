@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Logo PROVVISORIO: sostituisci questo file con il tuo logo (stesso nome) -->
+  <circle cx="32" cy="32" r="30" fill="#c9a227"/>
+  <path d="M32 12c-7 10-12 17-12 24a12 12 0 0 0 24 0c0-7-5-14-12-24z" fill="#5b6b2a"/>
+</svg>

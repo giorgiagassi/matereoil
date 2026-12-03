@@ -1,0 +1,80 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Accesso solo agli utenti autenticati, presenti nella collezione "utenti"
+    // (documento con ID = email in minuscolo) e non disattivati.
+    // ruolo: 'admin' gestisce gli utenti; 'operatore' (o assente) usa solo il magazzino.
+    function pathUtente() {
+      return /databases/$(database)/documents/utenti/$(request.auth.token.email);
+    }
+
+    function autorizzato() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && exists(pathUtente())
+        && get(pathUtente()).data.get('attivo', true) == true;
+    }
+
+    function isAdmin() {
+      return autorizzato() && get(pathUtente()).data.get('ruolo', 'operatore') == 'admin';
+    }
+
+    function utenteValido(d) {
+      return d.nome is string && d.nome.size() <= 80
+        && d.ruolo in ['admin', 'operatore']
+        && d.attivo is bool;
+    }
+
+    function isNum(v) {
+      return v is int || v is float;
+    }
+
+    function siloValido(d) {
+      return d.nome is string && d.nome.size() > 0 && d.nome.size() <= 80
+        && isNum(d.capienza) && d.capienza > 0
+        // piccola tolleranza per gli arrotondamenti dei decimali
+        && isNum(d.giacenza) && d.giacenza >= -0.01;
+    }
+
+    function movimentoValido(d) {
+      return d.tipo in ['carico', 'scarico']
+        && d.siloId is string && d.siloNome is string
+        && isNum(d.litri) && d.litri > 0
+        && d.data is timestamp
+        && (d.tipo == 'carico'
+            || (d.cliente is string && d.cliente.size() > 0
+                && isNum(d.prezzoLitro) && d.prezzoLitro >= 0
+                && isNum(d.totale)
+                && d.documento in ['fattura', 'scontrino', 'nessuno']));
+    }
+
+    // Utenti abilitati: ognuno legge il proprio profilo, l'amministratore li gestisce tutti.
+    // Un amministratore non può togliersi i permessi o eliminarsi da solo (per non restare senza admin).
+    match /utenti/{email} {
+      allow read: if request.auth != null
+        && (request.auth.token.email == email || isAdmin());
+      allow create, update: if isAdmin()
+        && email == email.lower()
+        && utenteValido(request.resource.data)
+        && (email != request.auth.token.email
+            || (request.resource.data.ruolo == 'admin' && request.resource.data.attivo == true));
+      allow delete: if isAdmin() && email != request.auth.token.email;
+    }
+
+    match /silos/{siloId} {
+      allow read: if autorizzato();
+      allow create, update: if autorizzato() && siloValido(request.resource.data);
+      allow delete: if autorizzato();
+    }
+
+    match /movimenti/{movId} {
+      allow read: if autorizzato();
+      allow create: if autorizzato() && movimentoValido(request.resource.data);
+      // I movimenti non si modificano: si annullano (delete) e si reinseriscono.
+      allow update: if false;
+      allow delete: if autorizzato();
+    }
+  }
+}
